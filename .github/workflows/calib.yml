@@ -1,0 +1,37 @@
+name: calib
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  gdb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: setup
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdb xz-utils >/dev/null
+          curl -fsSL https://nodejs.org/dist/v22.23.3/node-v22.23.3-linux-x64.tar.xz -o node.tar.xz
+          tar -xf node.tar.xz
+          ./node-v22.23.3-linux-x64/bin/node --version
+          npm install --omit=dev --no-audit --no-fund
+      - name: gdb sample
+        run: |
+          NODE=./node-v22.23.3-linux-x64/bin/node
+          ( gdb -q -batch \
+              -ex 'set pagination off' \
+              -ex 'set confirm off' \
+              -ex 'set disable-randomization off' \
+              -ex 'handle SIGSEGV stop print nopass' \
+              -ex 'run' \
+              -ex 'echo ===THREADS===\n' -ex 'info threads' \
+              -ex 'echo ===REGS===\n' -ex 'info registers rax rbx rcx rdx rsi rdi rbp rsp r8 r9 r10 r11 rip' \
+              -ex 'echo ===BT===\n' -ex 'thread apply all bt' \
+              -ex 'echo ===STACK===\n' -ex 'x/220gx $rsp' \
+              --args $NODE server.js > gdb.out 2>&1 & echo $! > gdb.pid )
+          for i in $(seq 1 40); do if curl -s -m 1 http://127.0.0.1:3000/ >/dev/null; then break; fi; sleep 0.5; done
+          python3 send.py 0x7fffffff || true
+          sleep 3
+          echo '=== gdb.out ==='
+          cat gdb.out
